@@ -1,0 +1,145 @@
+# DEV Profile Configuration for Income Eligibility Service
+# Using Saga Choreography Pattern
+
+server:
+  port: 8081
+
+spring:
+  application:
+    name: income-eligibility-service
+  
+  data:
+    mongodb:
+      uri: mongodb://localhost:27017/income_eligibility_db_dev
+      auto-index-creation: true
+  
+  cache:
+    type: redis
+    redis:
+      time-to-live: 300000
+      cache-null-values: false
+      key-prefix: "income-eligibility-dev-"
+  
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      retries: 3
+      acks: all
+      properties:
+        spring.json.type.mapping: |
+          EligibilityRequestedEvent:com.wellsfargo.income_eligibility.event.EligibilityRequestedEvent,
+          EmploymentVerifiedEvent:com.wellsfargo.income_eligibility.event.EmploymentVerifiedEvent,
+          CreditVerifiedEvent:com.wellsfargo.income_eligibility.event.CreditVerifiedEvent,
+          EligibilityCompletedEvent:com.wellsfargo.income_eligibility.event.EligibilityCompletedEvent,
+          EligibilityFailedEvent:com.wellsfargo.income_eligibility.event.EligibilityFailedEvent,
+          VerificationFailedEvent:com.wellsfargo.income_eligibility.event.VerificationFailedEvent
+    consumer:
+      group-id: income-eligibility-group
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: "*"
+        spring.json.type.mapping: |
+          EligibilityRequestedEvent:com.wellsfargo.income_eligibility.event.EligibilityRequestedEvent,
+          EmploymentVerifiedEvent:com.wellsfargo.income_eligibility.event.EmploymentVerifiedEvent,
+          CreditVerifiedEvent:com.wellsfargo.income_eligibility.event.CreditVerifiedEvent,
+          EligibilityCompletedEvent:com.wellsfargo.income_eligibility.event.EligibilityCompletedEvent,
+          EligibilityFailedEvent:com.wellsfargo.income_eligibility.event.EligibilityFailedEvent,
+          VerificationFailedEvent:com.wellsfargo.income_eligibility.event.VerificationFailedEvent
+    listener:
+      ack-mode: MANUAL_IMMEDIATE
+
+# Saga Choreography Topics
+saga:
+  topics:
+    eligibility-requested: eligibility-requested
+    employment-verified: employment-verified
+    credit-verified: credit-verified
+    eligibility-completed: eligibility-completed
+    eligibility-failed: eligibility-failed
+    verification-failed: verification-failed
+  
+  timeout: 30000
+  retry:
+    max-attempts: 3
+    delay: 1000
+
+services:
+  credit-service:
+    url: http://localhost:8082
+  employment-service:
+    url: http://localhost:8083
+
+rest-template:
+  connection-timeout: 5000
+  read-timeout: 10000
+  max-connections: 50
+  max-connections-per-route: 20
+
+jwt:
+  secret: ${JWT_SECRET:enterpriseBankingSuperSecretKey12345678901234567890}
+  expiration: 3600000
+  refresh-expiration: 604800000
+
+logging:
+  level:
+    root: INFO
+    com.wellsfargo: DEBUG
+    org.springframework.data.mongodb: DEBUG
+    org.springframework.kafka: DEBUG
+    org.springframework.cache: DEBUG
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      credit-service:
+        register-health-indicator: true
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        permitted-number-of-calls-in-half-open-state: 3
+        wait-duration-in-open-state: 5s
+        failure-rate-threshold: 50
+      employment-service:
+        register-health-indicator: true
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        permitted-number-of-calls-in-half-open-state: 3
+        wait-duration-in-open-state: 5s
+        failure-rate-threshold: 50
+  retry:
+    instances:
+      credit-service:
+        max-attempts: 3
+        wait-duration: 1s
+      employment-service:
+        max-attempts: 3
+        wait-duration: 1s
+  ratelimiter:
+    instances:
+      eligibility-api:
+        timeout-duration: 5s
+        limit-refresh-period: 1s
+        limit-for-period: 10
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,env,refresh
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: http://localhost:9411/api/v2/spans
